@@ -1,0 +1,14 @@
+{
+  "projectPath": ":",
+  "classpaths": {
+    "test": [
+      "/mnt/d/minecraft/LightUp_Mod/build/classes/java/test",
+      "/mnt/d/minecraft/LightUp_Mod/build/resources/test"
+    ],
+    "main": [
+      "/mnt/d/minecraft/LightUp_Mod/build/classes/java/main",
+      "/mnt/d/minecraft/LightUp_Mod/build/resources/main",
+      "/mnt/d/minecraft/LightUp_Mod/build/devlibs/lightup-1.3.0-dev.jar"
+    ]
+  }
+}
