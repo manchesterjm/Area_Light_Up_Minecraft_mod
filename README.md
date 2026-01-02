@@ -2,6 +2,7 @@
 
 A Minecraft Fabric mod that automatically places torches in dark areas to prevent mob spawning. Uses an efficient grid-based placement system.
 
+[![Modrinth](https://img.shields.io/modrinth/dt/area-light-up?logo=modrinth&label=Modrinth)](https://modrinth.com/mod/area-light-up)
 ![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11-green)
 ![Fabric](https://img.shields.io/badge/Mod%20Loader-Fabric-blue)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
