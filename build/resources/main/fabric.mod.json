@@ -1,7 +1,7 @@
 {
     "schemaVersion": 1,
     "id": "lightup",
-    "version": "1.3.0",
+    "version": "1.3.1",
     "name": "LightUp",
     "description": "Automatically place torches in dark areas around you",
     "authors": ["manchesterjm"],
