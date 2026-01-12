@@ -4,8 +4,10 @@
     "version": "${version}",
     "name": "LightUp",
     "description": "Automatically place torches in dark areas around you",
-    "authors": ["Claude"],
-    "contact": {},
+    "authors": ["manchesterjm"],
+    "contact": {
+        "sources": "https://github.com/manchesterjm/Area_Light_Up_Minecraft_mod"
+    },
     "license": "MIT",
     "icon": "assets/lightup/icon.png",
     "environment": "server",
