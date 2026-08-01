@@ -3,7 +3,7 @@
 A Minecraft Fabric mod that automatically places torches in dark areas to prevent mob spawning. Uses an efficient grid-based placement system.
 
 [![Modrinth](https://img.shields.io/modrinth/dt/area-light-up?logo=modrinth&label=Modrinth)](https://modrinth.com/mod/area-light-up)
-![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11-green)
+![Minecraft](https://img.shields.io/badge/Minecraft-26.2-green)
 ![Fabric](https://img.shields.io/badge/Mod%20Loader-Fabric-blue)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
 
@@ -56,14 +56,14 @@ A position is valid if:
 
 ## Installation
 
-1. Install [Fabric Loader](https://fabricmc.net/use/installer/) for Minecraft 1.21.11
+1. Install [Fabric Loader](https://fabricmc.net/use/installer/) for Minecraft 26.2
 2. Install [Fabric API](https://modrinth.com/mod/fabric-api)
 3. Download the latest release from [Releases](https://github.com/manchesterjm/Area_Light_Up_Minecraft_mod/releases)
 4. Place the `.jar` file in your `mods` folder
 
 ## Building from Source
 
-Requires Java 21 and Gradle.
+Requires Java 25 and Gradle.
 
 ```bash
 git clone https://github.com/manchesterjm/Area_Light_Up_Minecraft_mod.git
@@ -75,7 +75,7 @@ The built jar will be in `build/libs/`.
 
 ## Dependencies
 
-- Minecraft 1.21.11
+- Minecraft 26.2
 - Fabric Loader 0.18.4+
 - Fabric API 0.140.2+
 

@@ -28,7 +28,7 @@ import org.slf4j.LoggerFactory;
  *   <li>{@link LightUpTask} - Core algorithm for finding and lighting dark areas.</li>
  * </ul>
  *
- * @author Claude Code
+ * @author manchesterjm
  * @version 1.0.0
  * @see LightUpCommand
  * @see LightUpTask
