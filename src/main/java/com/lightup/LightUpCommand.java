@@ -3,22 +3,23 @@ package com.lightup;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.command.permission.Permission;
-import net.minecraft.command.permission.PermissionLevel;
-import net.minecraft.item.Items;
-import net.minecraft.server.command.CommandManager;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.ClickEvent;
-import net.minecraft.text.HoverEvent;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Style;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.LightType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.server.permissions.Permissions;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.Component;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.LightLayer;
 
 /**
  * Command handler for the /lightup command.
@@ -37,7 +38,7 @@ import net.minecraft.world.LightType;
  *   <li><b>Regular Players:</b> Survival mode - uses torches from inventory</li>
  * </ul>
  *
- * @author Claude Code
+ * @author manchesterjm
  * @version 1.3.0
  * @see LightUpTask
  */
@@ -91,22 +92,22 @@ public class LightUpCommand {
      *
      * @param dispatcher The server's command dispatcher
      */
-    public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
-        dispatcher.register(CommandManager.literal("lightup")
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dispatcher.register(Commands.literal("lightup")
             // No permission required - anyone can use it
             .executes(context -> showPreview(context, DEFAULT_RADIUS))
-            .then(CommandManager.literal("help")
+            .then(Commands.literal("help")
                 .executes(LightUpCommand::executeHelp)
             )
-            .then(CommandManager.literal("stop")
+            .then(Commands.literal("stop")
                 .executes(LightUpCommand::executeStop)
             )
-            .then(CommandManager.literal("confirm")
-                .then(CommandManager.argument("radius", IntegerArgumentType.integer(MIN_RADIUS, MAX_RADIUS))
+            .then(Commands.literal("confirm")
+                .then(Commands.argument("radius", IntegerArgumentType.integer(MIN_RADIUS, MAX_RADIUS))
                     .executes(context -> executeConfirm(context, IntegerArgumentType.getInteger(context, "radius")))
                 )
             )
-            .then(CommandManager.argument("radius", IntegerArgumentType.integer(MIN_RADIUS, MAX_RADIUS))
+            .then(Commands.argument("radius", IntegerArgumentType.integer(MIN_RADIUS, MAX_RADIUS))
                 .executes(context -> showPreview(context, IntegerArgumentType.getInteger(context, "radius")))
             )
         );
@@ -126,30 +127,29 @@ public class LightUpCommand {
      * @param radius The radius to light up
      * @return 1 on success, 0 on failure
      */
-    private static int showPreview(CommandContext<ServerCommandSource> context, int radius) {
-        ServerCommandSource source = context.getSource();
+    private static int showPreview(CommandContext<CommandSourceStack> context, int radius) {
+        CommandSourceStack source = context.getSource();
 
         // Validate: must be run by a player
-        if (!source.isExecutedByPlayer()) {
-            source.sendError(Text.literal("This command must be run by a player"));
+        if (!source.isPlayer()) {
+            source.sendFailure(Component.literal("This command must be run by a player"));
             return 0;
         }
 
-        ServerPlayerEntity player = source.getPlayer();
+        ServerPlayer player = source.getPlayer();
         if (player == null) {
-            source.sendError(Text.literal("Could not find player"));
+            source.sendFailure(Component.literal("Could not find player"));
             return 0;
         }
 
         // Check for existing active task
         if (LightUpTask.hasActiveTask(player)) {
-            source.sendError(Text.literal("You already have a lightup task running! Use /lightup stop to cancel it."));
+            source.sendFailure(Component.literal("You already have a lightup task running! Use /lightup stop to cancel it."));
             return 0;
         }
 
         // Determine game mode
-        boolean isCreativeMode = source.getPermissions().hasPermission(
-            new Permission.Level(PermissionLevel.GAMEMASTERS));
+        boolean isCreativeMode = source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
 
         // Scan for dark spots
         int estimatedTorches = calculateEstimatedTorches(player, radius);
@@ -157,28 +157,28 @@ public class LightUpCommand {
         int remainder = estimatedTorches % TORCHES_PER_STACK;
 
         // Show header
-        source.sendFeedback(() -> Text.literal("§6=== LightUp Preview ==="), false);
-        source.sendFeedback(() -> Text.literal("§7Radius: §f" + radius + " blocks"), false);
+        source.sendSuccess(() -> Component.literal("§6=== LightUp Preview ==="), false);
+        source.sendSuccess(() -> Component.literal("§7Radius: §f" + radius + " blocks"), false);
 
         if (isCreativeMode) {
             // OP Mode - just show estimates
-            source.sendFeedback(() -> Text.literal("§7Mode: §6OP Mode §7(unlimited torches)"), false);
-            source.sendFeedback(() -> Text.literal(""), false);
-            source.sendFeedback(() -> Text.literal("§7Estimated torches: §f" + estimatedTorches), false);
-            source.sendFeedback(() -> Text.literal("§7  (" + formatStacks(stacks, remainder) + ")"), false);
+            source.sendSuccess(() -> Component.literal("§7Mode: §6OP Mode §7(unlimited torches)"), false);
+            source.sendSuccess(() -> Component.literal(""), false);
+            source.sendSuccess(() -> Component.literal("§7Estimated torches: §f" + estimatedTorches), false);
+            source.sendSuccess(() -> Component.literal("§7  (" + formatStacks(stacks, remainder) + ")"), false);
         } else {
             // Survival Mode - show inventory comparison
-            int torchesInInventory = player.getInventory().count(Items.TORCH);
+            int torchesInInventory = countItems(player, Items.TORCH);
             int inventoryStacks = torchesInInventory / TORCHES_PER_STACK;
             int inventoryRemainder = torchesInInventory % TORCHES_PER_STACK;
 
-            source.sendFeedback(() -> Text.literal("§7Mode: §eSurvival Mode §7(uses inventory)"), false);
-            source.sendFeedback(() -> Text.literal(""), false);
-            source.sendFeedback(() -> Text.literal("§7Estimated torches needed: §f" + estimatedTorches), false);
-            source.sendFeedback(() -> Text.literal("§7  (" + formatStacks(stacks, remainder) + ")"), false);
-            source.sendFeedback(() -> Text.literal(""), false);
-            source.sendFeedback(() -> Text.literal("§7Torches in inventory: §f" + torchesInInventory), false);
-            source.sendFeedback(() -> Text.literal("§7  (" + formatStacks(inventoryStacks, inventoryRemainder) + ")"), false);
+            source.sendSuccess(() -> Component.literal("§7Mode: §eSurvival Mode §7(uses inventory)"), false);
+            source.sendSuccess(() -> Component.literal(""), false);
+            source.sendSuccess(() -> Component.literal("§7Estimated torches needed: §f" + estimatedTorches), false);
+            source.sendSuccess(() -> Component.literal("§7  (" + formatStacks(stacks, remainder) + ")"), false);
+            source.sendSuccess(() -> Component.literal(""), false);
+            source.sendSuccess(() -> Component.literal("§7Torches in inventory: §f" + torchesInInventory), false);
+            source.sendSuccess(() -> Component.literal("§7  (" + formatStacks(inventoryStacks, inventoryRemainder) + ")"), false);
 
             if (torchesInInventory < estimatedTorches) {
                 int shortage = estimatedTorches - torchesInInventory;
@@ -186,28 +186,28 @@ public class LightUpCommand {
                 int shortageRemainder = shortage % TORCHES_PER_STACK;
                 int shortageMaterials = (int) Math.ceil((double) shortage / TORCHES_PER_CRAFT);
 
-                source.sendFeedback(() -> Text.literal(""), false);
-                source.sendFeedback(() -> Text.literal("§c⚠ You may be short by ~" + shortage + " torches"), false);
-                source.sendFeedback(() -> Text.literal("§7  (" + formatStacks(shortageStacks, shortageRemainder) + ")"), false);
-                source.sendFeedback(() -> Text.literal("§7  To craft: §f" + shortageMaterials + " sticks §7+ §f" + shortageMaterials + " coal/charcoal"), false);
+                source.sendSuccess(() -> Component.literal(""), false);
+                source.sendSuccess(() -> Component.literal("§c⚠ You may be short by ~" + shortage + " torches"), false);
+                source.sendSuccess(() -> Component.literal("§7  (" + formatStacks(shortageStacks, shortageRemainder) + ")"), false);
+                source.sendSuccess(() -> Component.literal("§7  To craft: §f" + shortageMaterials + " sticks §7+ §f" + shortageMaterials + " coal/charcoal"), false);
             } else {
-                source.sendFeedback(() -> Text.literal(""), false);
-                source.sendFeedback(() -> Text.literal("§a✓ You have enough torches!"), false);
+                source.sendSuccess(() -> Component.literal(""), false);
+                source.sendSuccess(() -> Component.literal("§a✓ You have enough torches!"), false);
             }
         }
 
         // Show clickable START button
-        source.sendFeedback(() -> Text.literal(""), false);
-        MutableText startButton = Text.literal("§a§l[START]")
+        source.sendSuccess(() -> Component.literal(""), false);
+        MutableComponent startButton = Component.literal("§a§l[START]")
             .setStyle(Style.EMPTY
                 .withClickEvent(new ClickEvent.RunCommand("/lightup confirm " + radius))
-                .withHoverEvent(new HoverEvent.ShowText(Text.literal("Click to start LightUp")))
+                .withHoverEvent(new HoverEvent.ShowText(Component.literal("Click to start LightUp")))
             );
-        MutableText cancelButton = Text.literal("§c[CANCEL]")
+        MutableComponent cancelButton = Component.literal("§c[CANCEL]")
             .setStyle(Style.EMPTY
-                .withHoverEvent(new HoverEvent.ShowText(Text.literal("Do nothing to cancel")))
+                .withHoverEvent(new HoverEvent.ShowText(Component.literal("Do nothing to cancel")))
             );
-        source.sendFeedback(() -> Text.literal("").append(startButton).append(Text.literal("  ")).append(cancelButton), false);
+        source.sendSuccess(() -> Component.literal("").append(startButton).append(Component.literal("  ")).append(cancelButton), false);
 
         return 1;
     }
@@ -219,43 +219,42 @@ public class LightUpCommand {
      * @param radius The radius to light up
      * @return 1 on success, 0 on failure
      */
-    private static int executeConfirm(CommandContext<ServerCommandSource> context, int radius) {
-        ServerCommandSource source = context.getSource();
+    private static int executeConfirm(CommandContext<CommandSourceStack> context, int radius) {
+        CommandSourceStack source = context.getSource();
 
         // Validate: must be run by a player
-        if (!source.isExecutedByPlayer()) {
-            source.sendError(Text.literal("This command must be run by a player"));
+        if (!source.isPlayer()) {
+            source.sendFailure(Component.literal("This command must be run by a player"));
             return 0;
         }
 
-        ServerPlayerEntity player = source.getPlayer();
+        ServerPlayer player = source.getPlayer();
         if (player == null) {
-            source.sendError(Text.literal("Could not find player"));
+            source.sendFailure(Component.literal("Could not find player"));
             return 0;
         }
 
         // Check for existing active task
         if (LightUpTask.hasActiveTask(player)) {
-            source.sendError(Text.literal("You already have a lightup task running! Use /lightup stop to cancel it."));
+            source.sendFailure(Component.literal("You already have a lightup task running! Use /lightup stop to cancel it."));
             return 0;
         }
 
         // Determine game mode
-        boolean isCreativeMode = source.getPermissions().hasPermission(
-            new Permission.Level(PermissionLevel.GAMEMASTERS));
+        boolean isCreativeMode = source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
 
         // Check for torches in survival mode
         if (!isCreativeMode) {
-            int torchesInInventory = player.getInventory().count(Items.TORCH);
+            int torchesInInventory = countItems(player, Items.TORCH);
             if (torchesInInventory == 0) {
-                source.sendError(Text.literal("You have no torches in your inventory!"));
+                source.sendFailure(Component.literal("You have no torches in your inventory!"));
                 return 0;
             }
         }
 
         // Start the task
         String modeText = isCreativeMode ? "OP Mode" : "Survival Mode";
-        source.sendFeedback(() -> Text.literal("§aStarting LightUp with radius " + radius + "... (" + modeText + ")"), false);
+        source.sendSuccess(() -> Component.literal("§aStarting LightUp with radius " + radius + "... (" + modeText + ")"), false);
 
         LightUpTask task = new LightUpTask(player, radius, isCreativeMode);
         task.start();
@@ -278,13 +277,13 @@ public class LightUpCommand {
      * @param radius The radius in blocks
      * @return Actual count of dark spots needing torches
      */
-    private static int calculateEstimatedTorches(ServerPlayerEntity player, int radius) {
+    private static int calculateEstimatedTorches(ServerPlayer player, int radius) {
         int darkSpots = 0;
-        ServerWorld world = (ServerWorld) player.getEntityWorld();
-        BlockPos center = player.getBlockPos();
+        ServerLevel world = (ServerLevel) player.level();
+        BlockPos center = player.blockPosition();
 
-        int minY = Math.max(world.getBottomY(), center.getY() - radius);
-        int maxY = Math.min(world.getTopYInclusive(), center.getY() + radius);
+        int minY = Math.max(world.getMinY(), center.getY() - radius);
+        int maxY = Math.min(world.getMaxY(), center.getY() + radius);
 
         // Scan grid positions (same as LightUpTask.buildGrid)
         for (int y = minY; y <= maxY; y += GRID_SPACING) {
@@ -315,11 +314,11 @@ public class LightUpCommand {
      * @param target The center position to search around
      * @return true if a valid dark spot exists within SEARCH_RADIUS
      */
-    private static boolean hasValidDarkSpotNearby(ServerWorld world, BlockPos target) {
+    private static boolean hasValidDarkSpotNearby(ServerLevel world, BlockPos target) {
         for (int dy = -SEARCH_RADIUS; dy <= SEARCH_RADIUS; dy++) {
             for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
                 for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
-                    BlockPos pos = target.add(dx, dy, dz);
+                    BlockPos pos = target.offset(dx, dy, dz);
                     if (isValidDarkSpot(world, pos)) {
                         return true;
                     }
@@ -338,14 +337,14 @@ public class LightUpCommand {
      * @param pos The position to validate
      * @return true if this is a valid dark spot needing a torch
      */
-    private static boolean isValidDarkSpot(ServerWorld world, BlockPos pos) {
+    private static boolean isValidDarkSpot(ServerLevel world, BlockPos pos) {
         // Skip unloaded chunks
-        if (!world.isChunkLoaded(pos)) {
+        if (!world.isLoaded(pos)) {
             return false;
         }
 
         BlockState stateAt = world.getBlockState(pos);
-        BlockState stateBelow = world.getBlockState(pos.down());
+        BlockState stateBelow = world.getBlockState(pos.below());
 
         // Position must be air
         if (!stateAt.isAir()) {
@@ -353,22 +352,22 @@ public class LightUpCommand {
         }
 
         // Block above must be air (prevents underwater placement)
-        if (!world.getBlockState(pos.up()).isAir()) {
+        if (!world.getBlockState(pos.above()).isAir()) {
             return false;
         }
 
         // Block below must be solid (torch needs support)
-        if (!stateBelow.isSolidBlock(world, pos.down())) {
+        if (!stateBelow.isRedstoneConductor(world, pos.below())) {
             return false;
         }
 
         // Minecraft's built-in placement check
-        if (!Blocks.TORCH.getDefaultState().canPlaceAt(world, pos)) {
+        if (!Blocks.TORCH.defaultBlockState().canSurvive(world, pos)) {
             return false;
         }
 
         // Only count if actually dark (block light = 0)
-        int blockLight = world.getLightLevel(LightType.BLOCK, pos);
+        int blockLight = world.getLightEngine().getLayerListener(LightLayer.BLOCK).getLightValue(pos);
         return blockLight == 0;
     }
 
@@ -398,26 +397,26 @@ public class LightUpCommand {
      * @param context The command context
      * @return 1 (always succeeds)
      */
-    private static int executeHelp(CommandContext<ServerCommandSource> context) {
-        ServerCommandSource source = context.getSource();
+    private static int executeHelp(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
 
         // Display formatted help message
-        source.sendFeedback(() -> Text.literal("§6=== LightUp Commands ==="), false);
-        source.sendFeedback(() -> Text.literal("§e/lightup §7- Preview with default radius (" + DEFAULT_RADIUS + ")"), false);
-        source.sendFeedback(() -> Text.literal("§e/lightup <radius> §7- Preview with custom radius (" + MIN_RADIUS + "-" + MAX_RADIUS + ")"), false);
-        source.sendFeedback(() -> Text.literal("§e/lightup stop §7- Stop the current task"), false);
-        source.sendFeedback(() -> Text.literal("§e/lightup help §7- Show this help"), false);
-        source.sendFeedback(() -> Text.literal(""), false);
-        source.sendFeedback(() -> Text.literal("§6=== How It Works ==="), false);
-        source.sendFeedback(() -> Text.literal("§71. Run §e/lightup §7to see estimates"), false);
-        source.sendFeedback(() -> Text.literal("§72. Click §a[START] §7to begin"), false);
-        source.sendFeedback(() -> Text.literal("§73. Run §e/lightup stop §7to cancel"), false);
-        source.sendFeedback(() -> Text.literal(""), false);
-        source.sendFeedback(() -> Text.literal("§6=== Game Modes ==="), false);
-        source.sendFeedback(() -> Text.literal("§eOP Players:§7 Unlimited torches (creative mode)"), false);
-        source.sendFeedback(() -> Text.literal("§eRegular Players:§7 Uses torches from inventory"), false);
-        source.sendFeedback(() -> Text.literal(""), false);
-        source.sendFeedback(() -> Text.literal("§7Places torches in dark areas to prevent mob spawning."), false);
+        source.sendSuccess(() -> Component.literal("§6=== LightUp Commands ==="), false);
+        source.sendSuccess(() -> Component.literal("§e/lightup §7- Preview with default radius (" + DEFAULT_RADIUS + ")"), false);
+        source.sendSuccess(() -> Component.literal("§e/lightup <radius> §7- Preview with custom radius (" + MIN_RADIUS + "-" + MAX_RADIUS + ")"), false);
+        source.sendSuccess(() -> Component.literal("§e/lightup stop §7- Stop the current task"), false);
+        source.sendSuccess(() -> Component.literal("§e/lightup help §7- Show this help"), false);
+        source.sendSuccess(() -> Component.literal(""), false);
+        source.sendSuccess(() -> Component.literal("§6=== How It Works ==="), false);
+        source.sendSuccess(() -> Component.literal("§71. Run §e/lightup §7to see estimates"), false);
+        source.sendSuccess(() -> Component.literal("§72. Click §a[START] §7to begin"), false);
+        source.sendSuccess(() -> Component.literal("§73. Run §e/lightup stop §7to cancel"), false);
+        source.sendSuccess(() -> Component.literal(""), false);
+        source.sendSuccess(() -> Component.literal("§6=== Game Modes ==="), false);
+        source.sendSuccess(() -> Component.literal("§eOP Players:§7 Unlimited torches (creative mode)"), false);
+        source.sendSuccess(() -> Component.literal("§eRegular Players:§7 Uses torches from inventory"), false);
+        source.sendSuccess(() -> Component.literal(""), false);
+        source.sendSuccess(() -> Component.literal("§7Places torches in dark areas to prevent mob spawning."), false);
 
         return 1;
     }
@@ -431,28 +430,44 @@ public class LightUpCommand {
      * @param context The command context
      * @return 1 if a task was stopped, 0 if no task existed or validation failed
      */
-    private static int executeStop(CommandContext<ServerCommandSource> context) {
-        ServerCommandSource source = context.getSource();
+    private static int executeStop(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
 
         // Validate: must be run by a player
-        if (!source.isExecutedByPlayer()) {
-            source.sendError(Text.literal("This command must be run by a player"));
+        if (!source.isPlayer()) {
+            source.sendFailure(Component.literal("This command must be run by a player"));
             return 0;
         }
 
-        ServerPlayerEntity player = source.getPlayer();
+        ServerPlayer player = source.getPlayer();
         if (player == null) {
-            source.sendError(Text.literal("Could not find player"));
+            source.sendFailure(Component.literal("Could not find player"));
             return 0;
         }
 
         // Attempt to stop the task
         if (LightUpTask.stopTask(player)) {
-            source.sendFeedback(() -> Text.literal("LightUp task stopped."), false);
+            source.sendSuccess(() -> Component.literal("LightUp task stopped."), false);
             return 1;
         } else {
-            source.sendError(Text.literal("No active lightup task to stop."));
+            source.sendFailure(Component.literal("No active lightup task to stop."));
             return 0;
         }
+    }
+
+    /**
+     * Counts how many of {@code item} the player is carrying.
+     *
+     * <p>Yarn's {@code PlayerInventory.count(Item)} has no direct equivalent in the
+     * official 26.2 mappings, so the non-equipment slots are summed explicitly.</p>
+     */
+    private static int countItems(ServerPlayer player, Item item) {
+        int total = 0;
+        for (ItemStack stack : player.getInventory().getNonEquipmentItems()) {
+            if (stack.is(item)) {
+                total += stack.getCount();
+            }
+        }
+        return total;
     }
 }

@@ -1,16 +1,17 @@
 package com.lightup;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.LightType;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.chat.Component;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.LightLayer;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -51,9 +52,9 @@ import java.util.UUID;
  *
  * <h3>Thread Safety</h3>
  * <p>Uses a static map to track active tasks per player. Each player can only
- * have one active task at a time. Tasks can be stopped via {@link #stopTask(ServerPlayerEntity)}.</p>
+ * have one active task at a time. Tasks can be stopped via {@link #stopTask(ServerPlayer)}.</p>
  *
- * @author Claude Code
+ * @author manchesterjm
  * @version 1.1.0
  * @see LightUpCommand
  */
@@ -92,7 +93,7 @@ public class LightUpTask {
     // =========================================================================
 
     /** The player who initiated this task. */
-    private final ServerPlayerEntity player;
+    private final ServerPlayer player;
 
     /** UUID of the player, used as key in ACTIVE_TASKS map. */
     private final UUID playerId;
@@ -104,7 +105,7 @@ public class LightUpTask {
     private final BlockPos center;
 
     /** The world to place torches in. */
-    private final ServerWorld world;
+    private final ServerLevel world;
 
     /** Whether player is in creative mode (OP) - torches not consumed from inventory. */
     private final boolean isCreativeMode;
@@ -153,12 +154,12 @@ public class LightUpTask {
      * @param radius The radius in blocks to light up (typically 8-128)
      * @param isCreativeMode True if OP (unlimited torches), false for survival (uses inventory)
      */
-    public LightUpTask(ServerPlayerEntity player, int radius, boolean isCreativeMode) {
+    public LightUpTask(ServerPlayer player, int radius, boolean isCreativeMode) {
         this.player = player;
-        this.playerId = player.getUuid();
+        this.playerId = player.getUUID();
         this.radius = radius;
-        this.center = player.getBlockPos();
-        this.world = player.getEntityWorld();
+        this.center = player.blockPosition();
+        this.world = player.level();
         this.isCreativeMode = isCreativeMode;
         this.gridPositions = new ArrayList<>();
     }
@@ -173,8 +174,8 @@ public class LightUpTask {
      * @param player The player to check
      * @return true if the player has an active task, false otherwise
      */
-    public static boolean hasActiveTask(ServerPlayerEntity player) {
-        return ACTIVE_TASKS.containsKey(player.getUuid());
+    public static boolean hasActiveTask(ServerPlayer player) {
+        return ACTIVE_TASKS.containsKey(player.getUUID());
     }
 
     /**
@@ -186,10 +187,10 @@ public class LightUpTask {
      * @param player The player whose task should be stopped
      * @return true if a task was stopped, false if no active task existed
      */
-    public static boolean stopTask(ServerPlayerEntity player) {
-        LightUpTask task = ACTIVE_TASKS.remove(player.getUuid());
+    public static boolean stopTask(ServerPlayer player) {
+        LightUpTask task = ACTIVE_TASKS.remove(player.getUUID());
         if (task != null) {
-            task.player.sendMessage(Text.literal("LightUp stopped. Placed " + task.torchesPlaced + " torches before stopping."), false);
+            task.player.sendSystemMessage(Component.literal("LightUp stopped. Placed " + task.torchesPlaced + " torches before stopping."), false);
             LightUpMod.LOGGER.info("LightUp task stopped by user {} - {} torches placed", player.getName().getString(), task.torchesPlaced);
             return true;
         }
@@ -221,7 +222,7 @@ public class LightUpTask {
 
         // Simple start message (detailed estimates already shown in preview)
         String modeText = isCreativeMode ? "OP Mode" : "Survival Mode";
-        player.sendMessage(Text.literal("§7Scanning " + gridPositions.size() + " grid positions... (" + modeText + ")"), false);
+        player.sendSystemMessage(Component.literal("§7Scanning " + gridPositions.size() + " grid positions... (" + modeText + ")"), false);
 
         LightUpMod.LOGGER.info("LightUp task started for {} - {} grid positions, creative={}",
             player.getName().getString(), gridPositions.size(), isCreativeMode);
@@ -255,7 +256,7 @@ public class LightUpTask {
      * @return Total torch count across all inventory slots
      */
     private int countTorchesInInventory() {
-        return player.getInventory().count(Items.TORCH);
+        return countItems(player, Items.TORCH);
     }
 
     /**
@@ -270,12 +271,12 @@ public class LightUpTask {
         var inventory = player.getInventory();
 
         // Search main inventory and hotbar
-        for (int i = 0; i < inventory.size(); i++) {
-            ItemStack stack = inventory.getStack(i);
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            ItemStack stack = inventory.getItem(i);
             if (stack.getItem() == Items.TORCH && stack.getCount() > 0) {
-                stack.decrement(1);
+                stack.shrink(1);
                 if (stack.isEmpty()) {
-                    inventory.setStack(i, ItemStack.EMPTY);
+                    inventory.setItem(i, ItemStack.EMPTY);
                 }
                 return true;
             }
@@ -295,8 +296,8 @@ public class LightUpTask {
      * filtered to only include positions within a spherical radius of the center.</p>
      */
     private void buildGrid() {
-        int minY = Math.max(world.getBottomY(), center.getY() - radius);
-        int maxY = Math.min(world.getTopYInclusive(), center.getY() + radius);
+        int minY = Math.max(world.getMinY(), center.getY() - radius);
+        int maxY = Math.min(world.getMaxY(), center.getY() + radius);
 
         for (int y = minY; y <= maxY; y += GRID_SPACING) {
             for (int x = center.getX() - radius; x <= center.getX() + radius; x += GRID_SPACING) {
@@ -304,7 +305,7 @@ public class LightUpTask {
                     BlockPos gridPos = new BlockPos(x, y, z);
 
                     // Only include positions within spherical radius
-                    if (gridPos.isWithinDistance(center, radius)) {
+                    if (gridPos.closerThan(center, radius)) {
                         gridPositions.add(gridPos);
                     }
                 }
@@ -332,7 +333,7 @@ public class LightUpTask {
         }
 
         // Check if player is still online
-        if (player.isDisconnected() || player.isRemoved()) {
+        if (player.hasDisconnected() || player.isRemoved()) {
             cancel("Player disconnected");
             return;
         }
@@ -390,7 +391,7 @@ public class LightUpTask {
                     // Progress update every 50 torches
                     if (torchesPlaced % 50 == 0) {
                         int percent = (gridIndex * 100) / gridPositions.size();
-                        player.sendMessage(Text.literal("Grid progress: " + percent + "% (" + torchesPlaced + " torches)"), false);
+                        player.sendSystemMessage(Component.literal("Grid progress: " + percent + "% (" + torchesPlaced + " torches)"), false);
                     }
 
                     return; // One torch per tick
@@ -403,7 +404,7 @@ public class LightUpTask {
 
         // All grid positions processed, move to cleanup phase
         gridComplete = true;
-        player.sendMessage(Text.literal("Grid complete with " + torchesPlaced + " torches. Scanning for missed spots..."), false);
+        player.sendSystemMessage(Component.literal("Grid complete with " + torchesPlaced + " torches. Scanning for missed spots..."), false);
     }
 
     /**
@@ -425,7 +426,7 @@ public class LightUpTask {
         }
 
         // Place the torch
-        world.setBlockState(pos, Blocks.TORCH.getDefaultState(), Block.NOTIFY_ALL);
+        world.setBlock(pos, Blocks.TORCH.defaultBlockState(), Block.UPDATE_ALL);
         return true;
     }
 
@@ -447,10 +448,10 @@ public class LightUpTask {
         for (int dy = -searchRadius; dy <= searchRadius; dy++) {
             for (int dx = -searchRadius; dx <= searchRadius; dx++) {
                 for (int dz = -searchRadius; dz <= searchRadius; dz++) {
-                    BlockPos pos = target.add(dx, dy, dz);
+                    BlockPos pos = target.offset(dx, dy, dz);
 
                     if (isValidTorchPosition(pos)) {
-                        double dist = pos.getSquaredDistance(target);
+                        double dist = pos.distSqr(target);
                         if (dist < bestDist) {
                             best = pos;
                             bestDist = dist;
@@ -477,15 +478,15 @@ public class LightUpTask {
      * <p>For survival mode, checks inventory before each placement.</p>
      */
     private void doCleanupScan() {
-        int minY = Math.max(world.getBottomY(), center.getY() - radius);
-        int maxY = Math.min(world.getTopYInclusive(), center.getY() + radius);
+        int minY = Math.max(world.getMinY(), center.getY() - radius);
+        int maxY = Math.min(world.getMaxY(), center.getY() + radius);
 
         for (int y = minY; y <= maxY; y++) {
             for (int dx = -radius; dx <= radius; dx++) {
                 for (int dz = -radius; dz <= radius; dz++) {
                     BlockPos pos = new BlockPos(center.getX() + dx, y, center.getZ() + dz);
 
-                    if (!pos.isWithinDistance(center, radius)) {
+                    if (!pos.closerThan(center, radius)) {
                         continue;
                     }
 
@@ -528,12 +529,12 @@ public class LightUpTask {
      */
     private boolean isValidTorchPosition(BlockPos pos) {
         // Skip unloaded chunks
-        if (!world.isChunkLoaded(pos)) {
+        if (!world.isLoaded(pos)) {
             return false;
         }
 
         BlockState stateAt = world.getBlockState(pos);
-        BlockState stateBelow = world.getBlockState(pos.down());
+        BlockState stateBelow = world.getBlockState(pos.below());
 
         // Position must be air
         if (!stateAt.isAir()) {
@@ -541,22 +542,22 @@ public class LightUpTask {
         }
 
         // Block above must be air (prevents underwater/under-lava placement)
-        if (!world.getBlockState(pos.up()).isAir()) {
+        if (!world.getBlockState(pos.above()).isAir()) {
             return false;
         }
 
         // Block below must be solid (torch needs support)
-        if (!stateBelow.isSolidBlock(world, pos.down())) {
+        if (!stateBelow.isRedstoneConductor(world, pos.below())) {
             return false;
         }
 
         // Minecraft's built-in placement check
-        if (!Blocks.TORCH.getDefaultState().canPlaceAt(world, pos)) {
+        if (!Blocks.TORCH.defaultBlockState().canSurvive(world, pos)) {
             return false;
         }
 
         // Only place in complete darkness (block light = 0)
-        int blockLight = world.getLightLevel(LightType.BLOCK, pos);
+        int blockLight = world.getLightEngine().getLayerListener(LightLayer.BLOCK).getLightValue(pos);
         return blockLight == 0;
     }
 
@@ -579,7 +580,7 @@ public class LightUpTask {
         String message = String.format("LightUp complete! Placed %d torches in %.1fs",
             torchesPlaced, seconds);
 
-        player.sendMessage(Text.literal(message), false);
+        player.sendSystemMessage(Component.literal(message), false);
         LightUpMod.LOGGER.info("LightUp task completed for {} - {}", player.getName().getString(), message);
     }
 
@@ -610,15 +611,15 @@ public class LightUpTask {
         int craftingMaterials = (int) Math.ceil((double) estimatedRemaining / 4);
         String stacksText = formatStacks(stacks, remainder);
 
-        player.sendMessage(Text.literal("§c[Inventory Exhausted]§r LightUp stopped."), false);
-        player.sendMessage(Text.literal("  Torches placed: §f" + torchesPlaced), false);
-        player.sendMessage(Text.literal("  Time elapsed: §f" + String.format("%.1fs", seconds)), false);
-        player.sendMessage(Text.literal(""), false);
-        player.sendMessage(Text.literal("  §eEstimated torches still needed: §f~" + estimatedRemaining), false);
-        player.sendMessage(Text.literal("  §7(" + stacksText + ")"), false);
-        player.sendMessage(Text.literal("  §7To craft: §f" + craftingMaterials + " sticks §7+ §f" + craftingMaterials + " coal/charcoal"), false);
-        player.sendMessage(Text.literal(""), false);
-        player.sendMessage(Text.literal("  Craft more torches and run §6/lightup§r again to continue."), false);
+        player.sendSystemMessage(Component.literal("§c[Inventory Exhausted]§r LightUp stopped."), false);
+        player.sendSystemMessage(Component.literal("  Torches placed: §f" + torchesPlaced), false);
+        player.sendSystemMessage(Component.literal("  Time elapsed: §f" + String.format("%.1fs", seconds)), false);
+        player.sendSystemMessage(Component.literal(""), false);
+        player.sendSystemMessage(Component.literal("  §eEstimated torches still needed: §f~" + estimatedRemaining), false);
+        player.sendSystemMessage(Component.literal("  §7(" + stacksText + ")"), false);
+        player.sendSystemMessage(Component.literal("  §7To craft: §f" + craftingMaterials + " sticks §7+ §f" + craftingMaterials + " coal/charcoal"), false);
+        player.sendSystemMessage(Component.literal(""), false);
+        player.sendSystemMessage(Component.literal("  Craft more torches and run §6/lightup§r again to continue."), false);
 
         LightUpMod.LOGGER.info("LightUp task exhausted for {} - {} torches placed, ~{} more needed",
             player.getName().getString(), torchesPlaced, estimatedRemaining);
@@ -651,5 +652,21 @@ public class LightUpTask {
     private void cancel(String reason) {
         ACTIVE_TASKS.remove(playerId);
         LightUpMod.LOGGER.info("LightUp task cancelled for {}: {}", player.getName().getString(), reason);
+    }
+
+    /**
+     * Counts how many of {@code item} the player is carrying.
+     *
+     * <p>Yarn's {@code PlayerInventory.count(Item)} has no direct equivalent in the
+     * official 26.2 mappings, so the non-equipment slots are summed explicitly.</p>
+     */
+    private static int countItems(ServerPlayer player, Item item) {
+        int total = 0;
+        for (ItemStack stack : player.getInventory().getNonEquipmentItems()) {
+            if (stack.is(item)) {
+                total += stack.getCount();
+            }
+        }
+        return total;
     }
 }
