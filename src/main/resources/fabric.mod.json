@@ -1,0 +1,23 @@
+{
+    "schemaVersion": 1,
+    "id": "lightup",
+    "version": "${version}",
+    "name": "LightUp",
+    "description": "Automatically place torches in dark areas around you",
+    "authors": ["manchesterjm"],
+    "contact": {
+        "sources": "https://github.com/manchesterjm/Area_Light_Up_Minecraft_mod"
+    },
+    "license": "MIT",
+    "icon": "assets/lightup/icon.png",
+    "environment": "server",
+    "entrypoints": {
+        "server": ["com.lightup.LightUpMod"]
+    },
+    "depends": {
+        "fabricloader": ">=0.18.0",
+        "minecraft": "~26.2",
+        "java": ">=25",
+        "fabric-api": "*"
+    }
+}
