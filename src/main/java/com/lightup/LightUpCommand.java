@@ -1,7 +1,7 @@
 package com.lightup;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.Blocks;
@@ -103,12 +103,12 @@ public class LightUpCommand {
                 .executes(LightUpCommand::executeStop)
             )
             .then(Commands.literal("confirm")
-                .then(Commands.argument("radius", IntegerArgumentType.integer(MIN_RADIUS, MAX_RADIUS))
-                    .executes(context -> executeConfirm(context, IntegerArgumentType.getInteger(context, "radius")))
+                .then(Commands.argument("radius", IntegerArgument.integer(MIN_RADIUS, MAX_RADIUS))
+                    .executes(context -> executeConfirm(context, IntegerArgument.getInteger(context, "radius")))
                 )
             )
-            .then(Commands.argument("radius", IntegerArgumentType.integer(MIN_RADIUS, MAX_RADIUS))
-                .executes(context -> showPreview(context, IntegerArgumentType.getInteger(context, "radius")))
+            .then(Commands.argument("radius", IntegerArgument.integer(MIN_RADIUS, MAX_RADIUS))
+                .executes(context -> showPreview(context, IntegerArgument.getInteger(context, "radius")))
             )
         );
     }

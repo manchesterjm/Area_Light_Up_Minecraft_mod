@@ -1,9 +1,9 @@
 plugins {
-    id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
+    id 'net.fabricmc.fabric-loom' version '1.19.7'
     id 'java'
 }
 
-version = "1.3.1-26.3"
+version = "1.3.1-26.4"
 group = "com.lightup"
 
 base {
@@ -15,11 +15,11 @@ repositories {
 }
 
 dependencies {
-    minecraft "com.mojang:minecraft:26.3"
-    implementation "net.fabricmc:fabric-loader:0.19.5"
+    minecraft "com.mojang:minecraft:26.4"
+    implementation "net.fabricmc:fabric-loader:0.20.1"
 
     // Fabric API
-    implementation "net.fabricmc.fabric-api:fabric-api:0.161.0+26.3"
+    implementation "net.fabricmc.fabric-api:fabric-api:0.169.3+26.4.1"
 }
 
 processResources {
